@@ -1,62 +1,62 @@
 import { mount, unmount, type Component, type ComponentProps } from "svelte";
 import { on } from "svelte/events";
 
-export function addListener(callback: () => void) {
-	return (node: Node) => {
-		const nextNode = node.childNodes[0];
-		if (nextNode && nextNode.nodeName === "BUTTON") {
-			const off = on(nextNode, "mouseup", callback);
-
-			return () => {
-				off();
-			}
-		}
-	}
+function isElement(node: Node): node is HTMLElement {
+	return (node.nodeType === Node.ELEMENT_NODE);
 }
 
-export function createPopover<T extends Component>(popover: T, props?: ComponentProps<T>) {
-	return (node: Node) => {
-		const nextNode = node.childNodes[0];
-		console.log(nextNode);
-		if (nextNode.nodeName !== "BUTTON") {
-			return;
-		}
+function isButton(node: Node): node is HTMLButtonElement {
+	return (node.nodeName === "BUTTON");
+}
 
-		let visible = false;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function createPopover<T extends Component<any>>(popover: T, props?: ComponentProps<T>) {
+	return (node: Node) => {
+		if (!isElement(node)) return;
+
+		const nextNode = node.childNodes[0];
+		if (!isButton(nextNode)) return;
+
+		let instance: Record<string, string> | null = null;
 
 		let removeEscListener: () => void | undefined;
+		let removeMouseListener: () => void | undefined;
+
 		const removeMouseClick = on(nextNode, "mouseup", show);
 
 		function hide() {
-			if (!visible) {
-				return;
-			}
-			visible = false;
-			nextNode.nextSibling?.remove();
-			node.lastChild?.remove();
-			removeEscListener?.();
-		}
+			if (instance === null) return;
 
-		function escListener(event: KeyboardEvent) {
-			if (event.key === "Escape") {
-				hide();
-			}
+			unmount(instance);
+			instance = null;
+
+			removeEscListener?.();
+			removeMouseListener?.();
 		}
 
 		function show() {
-			if (visible) {
-				return;
-			}
-			visible = true;
-			mount(popover, {
-				target: node,
+			if (instance !== null) return;
+
+			instance = mount(popover, {
+				target: node as Element,
 				props
 			});
-			removeEscListener = on(window, "keyup", escListener);
+
+			removeEscListener = on(window, "keyup", (event: KeyboardEvent) => {
+				if (event.key === "Escape") {
+					hide();
+				}
+			});
+			removeMouseListener = on(window, "mouseup", (event: MouseEvent) => {
+				if (!node.contains(event.target as Node)) {
+					hide();
+				}
+			});
 		}
 
 		return () => {
 			removeEscListener?.();
+			removeMouseListener?.();
 			removeMouseClick();
 		}
 	}
